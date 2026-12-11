@@ -1,6 +1,6 @@
 # raahmatrahmat.github.io
 
-Frontend statis **Canvas Bridge** (`index.html` / `canvas_bridge.html`) untuk terhubung ke `gemini_gateway.py` melalui Cloudflare Tunnel atau localhost.
+Frontend statis **Canvas Bridge** (`index.html` / `canvas_bridge.html`) untuk terhubung ke `gemini_gateway_github_io.py` melalui Cloudflare Tunnel atau localhost.
 
 ## Penggunaan Cepat
 1. Pastikan repositori ini berstatus **Public** di GitHub (`raahmatrahmat/raahmatrahmat.github.io`).
