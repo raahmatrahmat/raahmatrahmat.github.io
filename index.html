@@ -5651,10 +5651,12 @@ ${err.message}`, "err", false);
                 body: JSON.stringify({ id: sentTaskId })
               });
               if (hbRes.status === 410) {
-                isBusy = false;
-                currentTaskId = null;
-                setStatus(`Task #${sentTaskId} Kedaluwarsa (410 Gone), reset status busy.`, "err", false);
-                return;
+                if (sentTaskId === currentTaskId) {
+                  isBusy = false;
+                  currentTaskId = null;
+                  setStatus(`Task #${sentTaskId} Kedaluwarsa (410 Gone), reset status busy.`, "err", false);
+                  return;
+                }
               }
             } catch (_) {}
           }
