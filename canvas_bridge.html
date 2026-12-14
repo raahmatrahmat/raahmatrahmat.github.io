@@ -203,6 +203,7 @@
           <option value="auto">Endpoint: Auto</option>
           <option value="http://127.0.0.1:4000">127.0.0.1:4000</option>
           <option value="http://localhost:4000">localhost:4000</option>
+          <option value="http://127.0.0.1:4001">127.0.0.1:4001</option>
           <option value="custom">Cloudflare / Custom URL</option>
         </select>
         <button id="probeBtn" class="btn-secondary" type="button">Cek Model</button>
@@ -905,9 +906,12 @@ https://www.allrecipes.com/recipe/21151/simple-whole-roast-chicken/</textarea>
   <script>
     const BRIDGE_CANDIDATES = [
       "http://127.0.0.1:4000",
-      "http://localhost:4000"
+      "http://localhost:4000",
+      "http://127.0.0.1:4001"
     ];
     let activeBridge = BRIDGE_CANDIDATES[0];
+    let currentTaskId = null;
+    let lastHeartbeatTime = 0;
 
     function normalizeBridgeUrl(raw) {
       const val = String(raw || "").trim().replace(/\/+$/, "");
@@ -1518,6 +1522,21 @@ https://www.allrecipes.com/recipe/21151/simple-whole-roast-chicken/</textarea>
     const saveTunnelBtn = document.getElementById("saveTunnelBtn");
     const clearTunnelBtn = document.getElementById("clearTunnelBtn");
     if (customBridgeUrlInput) customBridgeUrlInput.value = getCustomBridgeUrl();
+    const initBridge = getCustomBridgeUrl();
+    if (initBridge) {
+      activeBridge = initBridge;
+      if (bridgeSelect) {
+        let found = false;
+        for (const opt of bridgeSelect.options) {
+          if (opt.value === initBridge) {
+            bridgeSelect.value = initBridge;
+            found = true;
+            break;
+          }
+        }
+        if (!found) bridgeSelect.value = "custom";
+      }
+    }
     if (bridgeAuthTokenInput) bridgeAuthTokenInput.value = getBridgeAuthToken();
     const customKeyInput = document.getElementById("customKeyInput");
     const saveKeyBtn = document.getElementById("saveKeyBtn");
@@ -3683,6 +3702,7 @@ https://www.allrecipes.com/recipe/21151/simple-whole-roast-chicken/</textarea>
         const customUrl = getCustomBridgeUrl();
         if (customUrl) {
           activeBridge = customUrl;
+          localStorage.setItem("gemini_bridge_custom_url", customUrl);
           setStatus(`Endpoint diubah ke Cloudflare/Custom: ${customUrl}`, "ok", false);
           processPollTick();
         } else {
@@ -3692,8 +3712,12 @@ https://www.allrecipes.com/recipe/21151/simple-whole-roast-chicken/</textarea>
         }
         return;
       }
-      if (bridgeSelect.value !== "auto") {
+      if (bridgeSelect.value === "auto") {
+        localStorage.removeItem("gemini_bridge_custom_url");
+        activeBridge = BRIDGE_CANDIDATES[0];
+      } else {
         activeBridge = bridgeSelect.value;
+        localStorage.setItem("gemini_bridge_custom_url", activeBridge);
       }
       processPollTick();
     });
@@ -5612,8 +5636,31 @@ ${err.message}`, "err", false);
     }
 
     async function processPollTick() {
-      if (document.visibilityState !== "visible") return;
-      if (isBusy) return;
+      if (!isBusy && document.visibilityState !== "visible") return;
+
+      if (isBusy) {
+        const now = Date.now();
+        if (now - lastHeartbeatTime >= 8000) {
+          lastHeartbeatTime = now;
+          const sentTaskId = currentTaskId;
+          if (sentTaskId) {
+            try {
+              const hbRes = await fetch(`${activeBridge}/api/heartbeat`, {
+                method: "POST",
+                headers: getBridgeHeaders({ "Content-Type": "application/json" }),
+                body: JSON.stringify({ id: sentTaskId })
+              });
+              if (hbRes.status === 410) {
+                isBusy = false;
+                currentTaskId = null;
+                setStatus(`Task #${sentTaskId} Kedaluwarsa (410 Gone), reset status busy.`, "err", false);
+                return;
+              }
+            } catch (_) {}
+          }
+        }
+        return;
+      }
 
       try {
         const task = await pollBridge();
@@ -5626,6 +5673,8 @@ ${err.message}`, "err", false);
         }
 
         isBusy = true;
+        currentTaskId = task.id;
+        lastHeartbeatTime = Date.now();
         const promptPreview = extractTaskPreview(task);
         const reqTag = task.model ? ` [CLI: ${task.model}]` : "";
         const schemaTag = hasStructuredOutput(task) ? " [JSON Schema]" : "";
@@ -5724,6 +5773,7 @@ ${err.message}`, "err", false);
           setStatus(`[GALAT] Task #${task.id} gagal (dialihkan ke fallback):\n${errMsg}`, "err", false);
         } finally {
           isBusy = false;
+          currentTaskId = null;
         }
       } catch (connErr) {
         const targetLabel = bridgeSelect.value === "auto" ? activeBridge : bridgeSelect.value;
